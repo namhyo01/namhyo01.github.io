@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>성공 메시지를 믿지 마라</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; background: #111214; overflow: hidden; }
+#stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 0 0; }
+#stage > section { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: hidden;
+  opacity: 0; visibility: hidden; transition: opacity .35s ease; }
+#stage > section.on { opacity: 1; visibility: visible; }
+[data-reveal] { opacity: 0; transform: translateY(24px); transition: opacity .35s ease, transform .35s ease; }
+[data-reveal].shown { opacity: 1; transform: none; }
+section h1, section h2, section h3, section p { margin: 0; }
+section table { border-collapse: collapse; width: 100%; }
+section th, section td { padding: .35em .6em; text-align: left; vertical-align: top; border-bottom: 1px solid #34373d; font-weight: 400; }
+section th { font-weight: 600; border-bottom: 2px solid #4a4e56; }
+section a { text-decoration: underline; }
+#bar { position: fixed; left: 0; bottom: 0; height: 4px; background: #5AA9E6; transition: width .3s ease; }
+#hud { position: fixed; right: 16px; bottom: 12px; font: 13px/1 'IBM Plex Sans KR', Arial, sans-serif; color: #8A9099;
+  display: flex; gap: 8px; align-items: center; opacity: .0; transition: opacity .3s; }
+body:hover #hud { opacity: 1; }
+#notes { position: fixed; left: 0; right: 0; bottom: 4px; max-height: 38vh; overflow: auto; display: none;
+  background: rgba(17,18,20,.94); border-top: 1px solid #34373d; padding: 16px 24px 20px;
+  font: 18px/1.6 'IBM Plex Sans KR', Arial, sans-serif; color: #ECEDEF; white-space: pre-line; }
+#notes.on { display: block; }
+#notes b { display: block; font-size: 13px; color: #5AA9E6; letter-spacing: 1px; margin-bottom: 6px; }
+#hud button { background: #232428; color: #ECEDEF; border: 1px solid #34373d; border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit; }
+</style>
+</head>
+<body>
+<div id="stage">
+<section id="cover" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;justify-content:space-between;gap:40px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">CLICKHOUSE STUDY · 9·12장</p>
+<div style="display:flex;flex-direction:column;gap:32px"><h1 style="font-size:116px;font-weight:700;line-height:1.1">성공 메시지를<br>믿지 마라</h1><p style="font-size:44px;line-height:1.3;color:#B4B9C2">K8s + Helm 프로덕션 배포 · 운영 · 모니터링 · 보안</p></div>
+<p style="font-size:24px;color:#8A9099">12장은 Prometheus 엔드포인트와 백업 경로를 켠 ClickHouse 25.8.33 컨테이너에서 직접 실행 · 9장은 Altinity 소스·공식 문서로 대조</p>
+</section>
+<section id="agenda" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">목차</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">오늘 다룰 내용</h2>
+<table style="font-size:32px;color:#B4B9C2"><tr><th style="width:22%;color:#8A9099">구간</th><th style="width:78%;color:#8A9099">질문</th></tr><tr><td>오프닝</td><td>성공했는데 아무 일도 없던 숫자 세 개</td></tr><tr><td style="color:#5AA9E6">PART 1</td><td>9장 복습: apply는 성공, 파드는 실패</td></tr><tr><td style="color:#5AA9E6">PART 2</td><td>관측: 무엇을 어디서 보나 (query_log · 로그 보존 · 메트릭)</td></tr><tr><td style="color:#5AA9E6">PART 3</td><td>복구: 복제는 백업이 아니다</td></tr><tr><td style="color:#5AA9E6">PART 4</td><td>자원: 메모리 한도 · 오버커밋 · 워크로드</td></tr><tr><td style="color:#5AA9E6">PART 5</td><td>보안: RBAC · Row Policy · Quota</td></tr><tr><td>마무리</td><td>안티패턴 15 → 교재 vs 25.8 → 퀴즈 → 질문 리스트</td></tr></table>
+</section>
+<section id="numbers" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:40px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">오프닝</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">실행은 성공했는데 효과는 없었다</h2>
+<div style="display:flex;gap:32px;flex:1"><div style="flex:1;background:#232428;border-radius:20px;padding:40px;display:flex;flex-direction:column;gap:20px"><p style="font-size:96px;font-weight:700;color:#F2A65A;line-height:1">0건</p><p style="font-size:30px;line-height:1.45;color:#ECEDEF">교재 쿼리(<span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">type = 'QueryFinish'</span>)로 찾은 실패 쿼리 수</p><p data-reveal style="font-size:26px;line-height:1.45;color:#B4B9C2">→ 실패는 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">Exception*</span> 타입 행에 따로 남는다</p></div><div style="flex:1;background:#232428;border-radius:20px;padding:40px;display:flex;flex-direction:column;gap:20px"><p style="font-size:96px;font-weight:700;color:#F2A65A;line-height:1">3행 → 3행</p><p style="font-size:30px;line-height:1.45;color:#ECEDEF"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">TO</span> 없이 만든 Row Policy를 건 뒤 테넌트 사용자가 본 행 수</p><p data-reveal style="font-size:26px;line-height:1.45;color:#B4B9C2">→ 정책 대상이 비어 아무에게도 안 걸렸다</p></div><div style="flex:1;background:#232428;border-radius:20px;padding:40px;display:flex;flex-direction:column;gap:20px"><p style="font-size:96px;font-weight:700;color:#F2A65A;line-height:1">query_log_0</p><p style="font-size:30px;line-height:1.45;color:#ECEDEF"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">MODIFY TTL</span> 후 재시작하자 TTL이 붙은 테이블의 새 이름</p><p data-reveal style="font-size:26px;line-height:1.45;color:#B4B9C2">→ config와 다른 system 로그 테이블은 밀려난다</p></div></div>
+</section>
+<section id="p1" style="background:#202124;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;justify-content:center;gap:40px">
+<p style="font-size:44px;font-weight:700;color:#5AA9E6;letter-spacing:2px">PART 1</p>
+<h1 style="font-size:116px;font-weight:700;line-height:1.1">9장 복습:<br>apply는 성공, 파드는 실패</h1>
+<p style="font-size:34px;line-height:1.4;color:#B4B9C2">Operator · CHI · Keeper · PVC · PDB · 커널 — 9·10장 발표의 핵심만</p>
+</section>
+<section id="chi-settings" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:32px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 1 · 🔬 실측 · CHI 설정 위치</p>
+<h2 style="font-size:58px;font-weight:700;line-height:1.15;color:#ECEDEF">서버 설정 자리에 사용자 설정을 넣으면 서버가 안 뜬다</h2>
+<div style="display:flex;gap:40px;align-items:flex-start"><pre style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;background:#232428;border-radius:16px;padding:28px 32px;color:#ECEDEF;white-space:pre-wrap;margin:0;flex:1.25"># CHI (교재)
+spec:
+  configuration:
+    settings:
+      max_connections: &quot;4096&quot;
+      async_insert: &quot;1&quot;
+
+# → config.d/chop-generated-settings.xml
+# A setting &#x27;async_insert&#x27; appeared at top level
+#   … user-level setting → &lt;profiles&gt;</pre><div data-reveal style="flex:1"><table style="font-size:28px;color:#B4B9C2"><tr><th style="color:#8A9099">설정</th><th style="color:#8A9099">종류</th><th style="color:#8A9099">둘 곳</th></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">max_connections</span></td><td>서버</td><td style="color:#7BC47F">✅ <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">settings</span></td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">async_insert</span></td><td>사용자</td><td style="color:#F2A65A">⚠️ <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">profiles</span></td></tr></table></div></div>
+<div data-reveal style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">kubectl apply</span>는 성공하고 파드는 <b style="color:#ECEDEF;font-weight:700">CrashLoopBackOff</b>. 서버용인지는 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">system.server_settings</span>, 사용자용인지는 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">system.settings</span>로 확인.</div>
+</section>
+<section id="k8s" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 1 · 📎 대조</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">교재 그대로 쓰면 안 되는 K8s 설정</h2>
+<table style="font-size:29px;color:#B4B9C2"><tr><th style="width:40%;color:#8A9099">교재</th><th style="width:60%;color:#8A9099">실제</th></tr><tr><td>Keeper 3노드 · 정족수</td><td style="color:#7BC47F">✅ ⌊N/2⌋ + 1 → 2대. 4대는 3대와 같은 장애 허용</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">volumeBindingMode</span></td><td style="color:#7BC47F">✅ <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">WaitForFirstConsumer</span> → 파드가 뜬 AZ에 볼륨</td></tr><tr><td>수동 PDB <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">minAvailable: 1</span> + <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">app: chop</span></td><td style="color:#F2A65A">⚠️ 파드 4개를 한 묶음 → 3개 동시 중단 허용. Operator가 클러스터별 PDB 자동 생성</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">vm.overcommit_memory = 2</span></td><td style="color:#E06C75">❌ 공식 권장은 0 또는 1</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">&lt;default&gt;&lt;path&gt;</span> 스토리지 XML</td><td style="color:#E06C75">❌ 서버 기동 실패</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">stopClickHouseOnSync</span></td><td style="color:#E06C75">❌ Altinity 0.27.4 CRD에 없음</td></tr></table>
+<div style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2">12장도 같은 패턴이다. 명령은 성공하는데 원하는 상태가 아닌 경우 — <b style="color:#ECEDEF;font-weight:700">실제 상태를 조회해서 확인</b>한다.</div>
+</section>
+<section id="p2" style="background:#202124;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;justify-content:center;gap:40px">
+<p style="font-size:44px;font-weight:700;color:#5AA9E6;letter-spacing:2px">PART 2</p>
+<h1 style="font-size:116px;font-weight:700;line-height:1.1">관측:<br>무엇을 어디서 보나</h1>
+<p style="font-size:34px;line-height:1.4;color:#B4B9C2">system 테이블 · query_log · 로그 보존 · Prometheus 메트릭 · 알림</p>
+</section>
+<section id="observe" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 2 · system 테이블</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">질문마다 볼 곳이 다르다</h2>
+<table style="font-size:32px;color:#B4B9C2"><tr><th style="width:36%;color:#8A9099">질문</th><th style="width:64%;color:#8A9099">볼 곳</th></tr><tr><td>무슨 일이 있었나?</td><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">query_log</span> · <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">part_log</span> · 메트릭</td></tr><tr><td>지금 무엇이 진행 중인가?</td><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">merges</span>(진행 중만) · <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">mutations</span> · <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">replicas</span> · <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">metrics</span></td></tr><tr><td>곧 장애가 날까?</td><td>파트 수 · 복제 지연 · 메모리 · 디스크 여유</td></tr><tr><td>누가 무엇을 할 수 있나?</td><td>RBAC · Row Policy · Quota</td></tr></table>
+<div style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2">느린 쿼리: <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">query_id</span> → <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">read_rows</span>·<span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">read_bytes</span> → <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">memory_usage</span> → <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">EXPLAIN indexes = 1</span> → 같은 조건으로 전후 비교</div>
+</section>
+<section id="query-log" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:32px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 2 · 🔬 실측 · query_log</p>
+<h2 style="font-size:58px;font-weight:700;line-height:1.15;color:#ECEDEF">실패한 쿼리는 QueryFinish에 없다</h2>
+<div style="display:flex;gap:40px;align-items:flex-start"><pre style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;background:#232428;border-radius:16px;padding:28px 32px;color:#ECEDEF;white-space:pre-wrap;margin:0;flex:1.25">SELECT type, countIf(exception_code != 0)
+FROM system.query_log
+GROUP BY type;
+
+-- 실패 쿼리 찾기
+WHERE type IN (&#x27;ExceptionBeforeStart&#x27;,
+               &#x27;ExceptionWhileProcessing&#x27;)</pre><div data-reveal style="flex:1"><table style="font-size:28px;color:#B4B9C2"><tr><th style="color:#8A9099">type</th><th style="color:#8A9099">예외 행</th></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">QueryStart</span></td><td>0</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">QueryFinish</span></td><td style="color:#E06C75">❌ 0</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ExceptionBeforeStart</span></td><td>3</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ExceptionWhileProcessing</span></td><td>1</td></tr></table></div></div>
+<div data-reveal style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2">BeforeStart = 문법·권한처럼 <b style="color:#ECEDEF;font-weight:700">실행 전</b> 실패, WhileProcessing = 메모리 초과처럼 <b style="color:#ECEDEF;font-weight:700">실행 중</b> 실패. 느린 쿼리와 실패한 쿼리는 다른 질문.</div>
+</section>
+<section id="log-ttl" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:32px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 2 · 🔬 실측 · 로그 보존</p>
+<h2 style="font-size:58px;font-weight:700;line-height:1.15;color:#ECEDEF">ALTER로 건 TTL은 재시작하면 사라진다</h2>
+<div style="display:flex;gap:40px;align-items:flex-start"><pre style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;background:#232428;border-radius:16px;padding:28px 32px;color:#ECEDEF;white-space:pre-wrap;margin:0;flex:1.25">ALTER TABLE system.query_log
+  MODIFY TTL event_date + INTERVAL 7 DAY DELETE;  -- 성공
+
+-- 서버 재시작 후
+-- query_log    (TTL 없음)  ← 새로 생성
+-- query_log_0  TTL … 7일  ← 옆으로 밀려남
+
+&lt;!-- config.d: 이렇게 정해야 남는다 --&gt;
+&lt;query_log&gt;
+  &lt;ttl&gt;event_date + INTERVAL 30 DAY DELETE&lt;/ttl&gt;
+&lt;/query_log&gt;</pre></div>
+<div data-reveal style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2">서버는 config 정의와 다른 system 로그 테이블을 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">_N</span>으로 밀어내고 새로 만든다. 보존 기간은 <b style="color:#ECEDEF;font-weight:700">설치 단계의 config</b>에서. 밀려난 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">query_log_0</span>은 따로 지운다.</div>
+</section>
+<section id="metrics" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 2 · 🔬 실측 · /metrics (9363)</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">이름이 틀린 알림은 영원히 울리지 않는다</h2>
+<table style="font-size:29px;color:#B4B9C2"><tr><th style="width:50%;color:#8A9099">교재 표</th><th style="width:50%;color:#8A9099">25.8 실제 출력</th></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseMetrics_Query</span></td><td style="color:#7BC47F">✅ 같음</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseMetrics_MemoryTracking</span></td><td style="color:#7BC47F">✅ 같음</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseAsyncMetrics_MaxPartCountForPartition</span></td><td style="color:#7BC47F">✅ 같음</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseMetrics_ReplicasMaxAbsoluteDelay</span></td><td style="color:#E06C75">❌ <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseAsyncMetrics_ReplicasMaxAbsoluteDelay</span></td></tr></table>
+<div style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2">접두사 4종: <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseMetrics</span> 417 · <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseAsyncMetrics</span> 675 · <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseProfileEvents</span> 1014 · <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseErrorMetric</span> 632. 없는 시계열에 건 조건은 <b style="color:#ECEDEF;font-weight:700">에러 없이 비어 있다</b> → 알림 전에 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">/metrics</span>를 직접 연다.</div>
+</section>
+<section id="alerts" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 2 · 알림</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">알림은 원인과 결과를 묶어서</h2>
+<table style="font-size:32px;color:#B4B9C2"><tr><th style="width:55%;color:#8A9099">함께 오르면</th><th style="width:45%;color:#8A9099">의미</th></tr><tr><td>파트 수 · 머지 대기 · 디스크</td><td>Too many parts 위험</td></tr><tr><td>복제 지연 · 복제 큐 · 인터서버 오류</td><td>레플리카 가시성 저하</td></tr><tr><td>메모리 · 동시 쿼리 · 쿼리별 메모리</td><td>오버커밋 · OOM 위험</td></tr></table>
+<div style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2">단계: <b style="color:#ECEDEF;font-weight:700">주의</b>(추세 이탈) → <b style="color:#ECEDEF;font-weight:700">경고</b>(지속, 사용자 영향 가능) → <b style="color:#ECEDEF;font-weight:700">심각</b>(쿼리 실패·복제 중단·디스크 포화). <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">/metrics</span>는 기본 <b style="color:#ECEDEF;font-weight:700">인증 없음</b> → 보안 점검 항목.</div>
+</section>
+<section id="p3" style="background:#202124;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;justify-content:center;gap:40px">
+<p style="font-size:44px;font-weight:700;color:#5AA9E6;letter-spacing:2px">PART 3</p>
+<h1 style="font-size:116px;font-weight:700;line-height:1.1">복구:<br>복제는 백업이 아니다</h1>
+<p style="font-size:34px;line-height:1.4;color:#B4B9C2">BACKUP · 증분 체인 · RESTORE 훈련</p>
+</section>
+<section id="backup" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:32px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 3 · 🔬 실측 · 증분 백업</p>
+<h2 style="font-size:58px;font-weight:700;line-height:1.15;color:#ECEDEF">BASE BACKUP 절은 문법 에러, SETTINGS로 쓴다</h2>
+<div style="display:flex;gap:40px;align-items:flex-start"><pre style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;background:#232428;border-radius:16px;padding:28px 32px;color:#ECEDEF;white-space:pre-wrap;margin:0;flex:1.25">BACKUP TABLE default.events TO File(&#x27;/backups/base&#x27;);
+
+BACKUP TABLE default.events TO File(&#x27;/backups/inc&#x27;)
+  BASE BACKUP File(&#x27;/backups/base&#x27;);
+-- ❌ Code: 62. Syntax error (BASE)
+
+BACKUP TABLE default.events TO File(&#x27;/backups/inc&#x27;)
+  SETTINGS base_backup = File(&#x27;/backups/base&#x27;);  -- ✅</pre><div data-reveal style="flex:1"><table style="font-size:28px;color:#B4B9C2"><tr><th style="color:#8A9099">백업</th><th style="color:#8A9099">크기</th></tr><tr><td>base (100만 행)</td><td>4.0 MB</td></tr><tr><td>inc (+1,000행)</td><td style="color:#7BC47F">✅ 60 KB</td></tr><tr><td>DROP 후 inc에서 RESTORE</td><td style="color:#7BC47F">✅ 1,001,000행</td></tr></table></div></div>
+<div data-reveal style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2">증분은 <b style="color:#ECEDEF;font-weight:700">base가 있어야</b> 복원된다 → 체인 관리 · 보존 기간 · 정기 복원 테스트. <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">File()</span> 백업은 하드 링크가 아니라 <b style="color:#ECEDEF;font-weight:700">복사본</b>(링크 수 1).</div>
+</section>
+<section id="restore" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:40px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 3 · 복구 훈련</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">검증 기준은 '백업 성공'이 아니라 '복구 성공'</h2>
+<div style="display:flex;gap:16px"><div style="flex:1;background:#232428;border-top:6px solid #5AA9E6;border-radius:16px;padding:28px 24px;display:flex;flex-direction:column;gap:12px"><p style="font-size:32px;font-weight:700;color:#ECEDEF">별도 환경</p><p style="font-size:24px;line-height:1.45;color:#B4B9C2">운영과 분리된 곳에서</p></div><div style="align-self:center;font-size:40px;color:#8A9099">→</div><div style="flex:1;background:#232428;border-top:6px solid #5AA9E6;border-radius:16px;padding:28px 24px;display:flex;flex-direction:column;gap:12px"><p style="font-size:32px;font-weight:700;color:#ECEDEF">체인 확인</p><p style="font-size:24px;line-height:1.45;color:#B4B9C2">전체 + 증분 순서</p></div><div style="align-self:center;font-size:40px;color:#8A9099">→</div><div style="flex:1;background:#232428;border-top:6px solid #5AA9E6;border-radius:16px;padding:28px 24px;display:flex;flex-direction:column;gap:12px"><p style="font-size:32px;font-weight:700;color:#ECEDEF">RESTORE</p><p style="font-size:24px;line-height:1.45;color:#B4B9C2">실제로 복원</p></div><div style="align-self:center;font-size:40px;color:#8A9099">→</div><div style="flex:1;background:#232428;border-top:6px solid #5AA9E6;border-radius:16px;padding:28px 24px;display:flex;flex-direction:column;gap:12px"><p style="font-size:32px;font-weight:700;color:#ECEDEF">검증</p><p style="font-size:24px;line-height:1.45;color:#B4B9C2">테이블 · 파트 · 행 수 · 샘플</p></div><div style="align-self:center;font-size:40px;color:#8A9099">→</div><div style="flex:1;background:#232428;border-top:6px solid #5AA9E6;border-radius:16px;padding:28px 24px;display:flex;flex-direction:column;gap:12px"><p style="font-size:32px;font-weight:700;color:#ECEDEF">앱 연결</p><p style="font-size:24px;line-height:1.45;color:#B4B9C2">대표 쿼리 실행</p></div><div style="align-self:center;font-size:40px;color:#8A9099">→</div><div style="flex:1;background:#232428;border-top:6px solid #5AA9E6;border-radius:16px;padding:28px 24px;display:flex;flex-direction:column;gap:12px"><p style="font-size:32px;font-weight:700;color:#ECEDEF">기록</p><p style="font-size:24px;line-height:1.45;color:#B4B9C2">복구 시간(RTO) · 실패 원인</p></div></div>
+<div data-reveal style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2">복제 = 노드 장애에 대한 <b style="color:#ECEDEF;font-weight:700">가용성</b>. 백업 = DROP 실수 · 손상 · 전체 재해에 대한 <b style="color:#ECEDEF;font-weight:700">복구</b>. 백업은 다른 장애 도메인에.</div>
+</section>
+<section id="p4" style="background:#202124;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;justify-content:center;gap:40px">
+<p style="font-size:44px;font-weight:700;color:#5AA9E6;letter-spacing:2px">PART 4</p>
+<h1 style="font-size:116px;font-weight:700;line-height:1.1">자원:<br>한 쿼리보다 서버 생존</h1>
+<p style="font-size:34px;line-height:1.4;color:#B4B9C2">메모리 세 단계 · 오버커밋 · 대시보드와 ETL 분리</p>
+</section>
+<section id="memory" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 4 · 🔬 실측 · 25.8 기본값</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">메모리 한도는 세 단계</h2>
+<table style="font-size:29px;color:#B4B9C2"><tr><th style="width:12%;color:#8A9099">수준</th><th style="width:36%;color:#8A9099">설정</th><th style="width:20%;color:#8A9099">기본값</th><th style="width:32%;color:#8A9099">바꾸는 곳</th></tr><tr><td>쿼리</td><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">max_memory_usage</span></td><td>0 (무제한)</td><td>세션 · 프로파일</td></tr><tr><td>사용자</td><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">max_memory_usage_for_user</span></td><td>0 (무제한)</td><td>세션 · 프로파일</td></tr><tr><td>서버</td><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">max_server_memory_usage</span></td><td>RAM × 0.9</td><td style="color:#F2A65A">⚠️ 서버 config만 (SET → <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">Code: 115</span>)</td></tr></table>
+<div style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2">오버커밋: 서버 한도에 닿으면 전부 실패시키지 않고 <b style="color:#ECEDEF;font-weight:700">자기 몫보다 많이 쓰는 쿼리</b>를 골라 멈춘다. 분모 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">memory_overcommit_ratio_denominator</span> 1 GiB, 대기 5초. K8s 파드 limit과 함께 산정.</div>
+</section>
+<section id="workload" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:32px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 4 · 🔬 실측 · 워크로드 격리</p>
+<h2 style="font-size:58px;font-weight:700;line-height:1.15;color:#ECEDEF">"Resource Queues"는 없다, Workload scheduling이 있다</h2>
+<div style="display:flex;gap:40px;align-items:flex-start"><pre style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;background:#232428;border-radius:16px;padding:28px 32px;color:#ECEDEF;white-space:pre-wrap;margin:0;flex:1.25">CREATE SETTINGS PROFILE dashboard_profile
+  SETTINGS max_memory_usage = 2000000000,
+           max_execution_time = 10
+  TO dashboard_reader;
+
+CREATE RESOURCE cpu (MASTER THREAD, WORKER THREAD);
+CREATE WORKLOAD all;
+CREATE WORKLOAD dashboards IN all SETTINGS priority = 0;
+CREATE WORKLOAD etl IN all
+  SETTINGS priority = 1, max_concurrent_threads = 4;
+
+-- 쿼리 쪽: SETTINGS workload = &#x27;etl&#x27;</pre><div data-reveal style="flex:1"><table style="font-size:28px;color:#B4B9C2"><tr><th style="color:#8A9099">시도</th><th style="color:#8A9099">결과</th></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">CREATE RESOURCE QUEUE</span></td><td style="color:#E06C75">❌ 문법 에러</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">CREATE WORKLOAD …</span></td><td style="color:#7BC47F">✅ system.workloads</td></tr><tr><td>프로파일 적용</td><td style="color:#7BC47F">✅ getSetting → 10</td></tr></table></div></div>
+<div data-reveal style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2">교재 12.6.3 "사용자별 프로파일" 예시는 두 사용자에게 <b style="color:#ECEDEF;font-weight:700">같은 SELECT 권한만</b> 준다. 분리하려면 프로파일 · Quota · 워크로드가 필요하다.</div>
+</section>
+<section id="p5" style="background:#202124;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;justify-content:center;gap:40px">
+<p style="font-size:44px;font-weight:700;color:#5AA9E6;letter-spacing:2px">PART 5</p>
+<h1 style="font-size:116px;font-weight:700;line-height:1.1">보안:<br>누구에게 걸렸는가</h1>
+<p style="font-size:34px;line-height:1.4;color:#B4B9C2">RBAC · Row Policy · Quota · 보안 점검표</p>
+</section>
+<section id="row-policy" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 5 · 🔬 실측 · Row Policy</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">TO가 없으면 아무에게도 안 걸린다</h2>
+<table style="font-size:30px;color:#B4B9C2"><tr><th style="width:50%;color:#8A9099">정책</th><th style="width:25%;color:#8A9099">tenant_100_user</th><th style="width:25%;color:#8A9099">ops_user (대상 아님)</th></tr><tr><td>없음</td><td>3</td><td>3</td></tr><tr><td>교재처럼 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">TO</span> 없이 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">USING tenant_id = 100</span></td><td style="color:#E06C75">❌ 3</td><td>3</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">… TO tenant_100_user</span></td><td style="color:#7BC47F">✅ 2</td><td>3</td></tr></table>
+<div style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">system.row_policies.apply_to_list = []</span> → 격리 0. 25.8에서는 <b style="color:#ECEDEF;font-weight:700">정책 대상이 아닌 사용자는 모든 행</b>을 본다. 점검할 것은 '정책이 있나'가 아니라 <b style="color:#ECEDEF;font-weight:700">누구에게 걸렸나</b>. Dictionary · MV 타깃 우회도 확인.</div>
+</section>
+<section id="quota" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:32px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">PART 5 · 🔬 실측 · Quota</p>
+<h2 style="font-size:58px;font-weight:700;line-height:1.15;color:#ECEDEF">Quota는 실수와 재시도 폭주를 막는 안전장치</h2>
+<div style="display:flex;gap:40px;align-items:flex-start"><pre style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;background:#232428;border-radius:16px;padding:28px 32px;color:#ECEDEF;white-space:pre-wrap;margin:0;flex:1.25">CREATE QUOTA dashboard_quota FOR INTERVAL 1 HOUR
+  MAX QUERIES 10000,
+      MAX READ ROWS 1000000000,
+      MAX RESULT ROWS 100000000
+TO dashboard_reader;   -- ✅ 교재 문법 그대로 파싱
+
+-- 한도를 3으로 낮추고 4번 실행
+-- Code: 201. Quota for user `dashboard_reader`
+--   for 3600s has been exceeded: queries = 4/3.</pre></div>
+<div data-reveal style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2">사용량은 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">system.quotas_usage</span>. 실험에서는 서버 재시작 뒤 0부터 다시 셌다. 같은 계정을 쓰는 대시보드가 여럿이면 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">KEYED BY</span>도 고려.</div>
+</section>
+<section id="anti-1" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">안티패턴 15 · 1 / 2</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">쓰기 · 스키마 · 조회</h2>
+<table style="font-size:28px;color:#B4B9C2"><tr><th style="width:6%;color:#8A9099">#</th><th style="width:38%;color:#8A9099">안티패턴</th><th style="width:30%;color:#8A9099">결과</th><th style="width:26%;color:#8A9099">근거</th></tr><tr><td>1</td><td>단건 INSERT 빈발</td><td>파트 폭증</td><td>6장 🔬 TOO_MANY_PARTS</td></tr><tr><td>2</td><td>잦은 UPDATE · DELETE</td><td>Mutation 재작성</td><td>5장 🔬</td></tr><tr><td>3</td><td>시 · 분 단위 파티션</td><td>메타데이터 · 머지 부담</td><td>7장</td></tr><tr><td>4</td><td>무분별한 Nullable</td><td>마스크 비용</td><td>4장</td></tr><tr><td>5</td><td>고카디널리티 정렬 키 선두</td><td>인덱스 효율 저하</td><td>7장 🔬</td></tr><tr><td>6</td><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">SELECT *</span></td><td>불필요한 I/O</td><td>—</td></tr><tr><td>7</td><td>큰 테이블을 JOIN 오른쪽</td><td>해시 테이블 OOM</td><td>6장</td></tr><tr><td>8</td><td>무조건 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">FINAL</span></td><td>CPU · 메모리 스파이크</td><td>5장</td></tr></table>
+</section>
+<section id="anti-2" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">안티패턴 15 · 2 / 2</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">파이프라인 · 인프라 · 운영 · 보안</h2>
+<table style="font-size:28px;color:#B4B9C2"><tr><th style="width:6%;color:#8A9099">#</th><th style="width:38%;color:#8A9099">안티패턴</th><th style="width:30%;color:#8A9099">결과</th><th style="width:26%;color:#8A9099">근거</th></tr><tr><td>9</td><td>긴 Cascading MV</td><td>INSERT 지연 · 실패 전파</td><td>8장 🔬</td></tr><tr><td>10</td><td>POPULATE 백필</td><td>누락</td><td>8장 🔬</td></tr><tr><td>11</td><td>Distributed 대량 INSERT</td><td>이니시에이터 병목</td><td>10장 🔬</td></tr><tr><td>12</td><td>느린 디스크에 Keeper 로그</td><td>Raft · DDL · 복제 지연</td><td>9장</td></tr><tr><td>13</td><td>system 로그 TTL 미설정</td><td>루트 디스크 가득</td><td style="color:#5AA9E6">12장 🔬 config에서</td></tr><tr><td>14</td><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">OPTIMIZE FINAL</span> 크론</td><td>전체 재작성</td><td>—</td></tr><tr><td>15</td><td>default 계정 무방비</td><td>비인가 접근</td><td>—</td></tr></table>
+<div style="background:#232428;border-left:8px solid #F2A65A;border-radius:16px;padding:24px 36px;font-size:28px;line-height:1.5;color:#B4B9C2">공통점: 불변 Part · Merge · 희소 인덱스 · Keeper라는 <b style="color:#ECEDEF;font-weight:700">물리 구조를 무시</b>하면 생기는 결과.</div>
+</section>
+<section id="runbook" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">운영 런북</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">증상별로 보는 순서</h2>
+<table style="font-size:27px;color:#B4B9C2"><tr><th style="width:20%;color:#8A9099">상황</th><th style="width:80%;color:#8A9099">순서</th></tr><tr><td>느린 쿼리</td><td>query_log(<span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">read_rows</span>, <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">memory_usage</span>) → <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">EXPLAIN indexes = 1</span> → JOIN · 집계 메모리 → 사용자 · 워크로드 한도</td></tr><tr><td>Too many parts</td><td>파티션별 파트 분포 → <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">part_log</span> 추세 → 머지 상태 → 배치 · async_insert → 파티션 설계</td></tr><tr><td>복제 지연</td><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">system.replicas</span>(<span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">absolute_delay</span>, <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">queue_size</span>, <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">is_readonly</span>) → Keeper 정족수 → 인터서버 전송 → 디스크</td></tr><tr><td>메모리 초과</td><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">memory_usage</span> 상위 → 세 단계 한도 → GROUP BY · JOIN · FINAL → 동시 쿼리 · 워크로드</td></tr></table>
+</section>
+<section id="summary" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">한 장 요약</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">성공 메시지를 믿지 마라</h2>
+<table style="font-size:29px;color:#B4B9C2"><tr><th style="width:20%;color:#8A9099">영역</th><th style="width:80%;color:#8A9099">확인할 실제 상태</th></tr><tr><td>K8s 배포</td><td>apply 성공 ≠ 파드 기동. 서버 설정과 사용자 설정의 자리</td></tr><tr><td>실패 쿼리</td><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">QueryFinish</span>가 아니라 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">Exception*</span> 타입</td></tr><tr><td>로그 보존</td><td>ALTER TTL은 재시작 후 사라짐 → config <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">&lt;ttl&gt;</span></td></tr><tr><td>알림</td><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">/metrics</span>에 실제로 있는 이름인지</td></tr><tr><td>백업</td><td>RESTORE 성공으로 검증 · 증분은 base와 한 묶음</td></tr><tr><td>자원</td><td>서버 한도는 config 전용 · 격리는 Workload</td></tr><tr><td>보안</td><td>Row Policy가 <b style="color:#ECEDEF;font-weight:700">누구에게</b> 걸렸는지 (<span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">apply_to_list</span>)</td></tr></table>
+</section>
+<section id="diffs" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#F2A65A;letter-spacing:2px">교재 vs 25.8 실측</p>
+<h2 style="font-size:64px;font-weight:700;line-height:1.15;color:#ECEDEF">직접 해 보니 달랐던 것 (12장)</h2>
+<table style="font-size:27px;color:#B4B9C2"><tr><th style="width:52%;color:#8A9099">교재</th><th style="width:48%;color:#8A9099">실제</th></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">type = 'QueryFinish'</span>로 실패 조회</td><td style="color:#E06C75">❌ QueryFinish 예외 0건</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ALTER … system.query_log MODIFY TTL</span></td><td style="color:#F2A65A">⚠️ 재시작 시 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">query_log_0</span>으로 밀려남</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseMetrics_ReplicasMaxAbsoluteDelay</span></td><td style="color:#E06C75">❌ <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseAsyncMetrics_…</span></td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">… BASE BACKUP …</span> 증분</td><td style="color:#E06C75">❌ 문법 에러 → <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">SETTINGS base_backup</span></td></tr><tr><td>로컬 백업 = 하드 링크</td><td style="color:#F2A65A">⚠️ <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">File()</span> 백업은 복사본</td></tr><tr><td><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">max_server_memory_usage</span> 세션 변경</td><td style="color:#E06C75">❌ <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">Code: 115</span> · 서버 config 전용</td></tr><tr><td>"Resource Queues"</td><td style="color:#E06C75">❌ 없음 → Workload scheduling</td></tr><tr><td>Row Policy 예시 (<span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">TO</span> 없음)</td><td style="color:#E06C75">❌ 아무에게도 적용 안 됨</td></tr></table>
+</section>
+<section id="quiz" style="background:#202124;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;justify-content:center;gap:40px">
+<p style="font-size:44px;font-weight:700;color:#5AA9E6;letter-spacing:2px">QUIZ</p>
+<h1 style="font-size:116px;font-weight:700;line-height:1.1">객관식 퀴즈 12문제</h1>
+<p style="font-size:34px;line-height:1.4;color:#B4B9C2">→ 한 번 누르면 정답, 한 번 더 누르면 다음 문제</p>
+</section>
+<section id="quiz-01" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:30px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">Q1 / 12 · 9장 · CHI</p>
+<h2 style="font-size:50px;font-weight:700;line-height:1.3">CHI의 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">spec.configuration.settings</span>에 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">async_insert: "1"</span>을 넣고 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">kubectl apply</span>했다. 어떻게 될까?</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px"><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">1</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">모든 쿼리에 async_insert가 켜진다</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">2</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">Operator가 profiles로 옮겨 적용한다</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">3</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">apply는 성공하지만 서버가 기동하지 못한다</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">4</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">apply 단계에서 CRD 검증 에러</p></div></div>
+<div data-reveal style="display:flex;flex-direction:column;gap:10px;background:#232428;border-left:8px solid #F2A65A;border-radius:20px;padding:28px 40px"><p style="font-size:34px;font-weight:700;color:#F2A65A">정답 3. apply는 성공하지만 서버가 기동하지 못한다</p><p style="font-size:27px;line-height:1.5;color:#B4B9C2"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">settings</span>는 서버 설정 파일이 된다. 사용자 설정이 최상위에 오면 기동을 거부한다. <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">profiles</span>에 둔다.</p></div>
+</section>
+<section id="quiz-02" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:30px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">Q2 / 12 · 9장 · Keeper</p>
+<h2 style="font-size:50px;font-weight:700;line-height:1.3">Keeper 3노드로 정족수를 유지하려면 최소 몇 대가 살아 있어야 할까?</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px"><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">1</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">1대</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">2</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">2대</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">3</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">3대</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">4</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">노드 수와 무관</p></div></div>
+<div data-reveal style="display:flex;flex-direction:column;gap:10px;background:#232428;border-left:8px solid #F2A65A;border-radius:20px;padding:28px 40px"><p style="font-size:34px;font-weight:700;color:#F2A65A">정답 2. 2대</p><p style="font-size:27px;line-height:1.5;color:#B4B9C2">⌊N/2⌋ + 1. 4대는 3대가 필요해 장애 허용이 3노드와 같다.</p></div>
+</section>
+<section id="quiz-03" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:30px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">Q3 / 12 · 9장 · PDB</p>
+<h2 style="font-size:50px;font-weight:700;line-height:1.3">2×2(파드 4개)에 교재 PDB(<span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">minAvailable: 1</span>, <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">app: chop</span>)를 걸었다. drain 때 동시에 내려갈 수 있는 파드는?</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px"><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">1</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">1개</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">2</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">2개</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">3</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">3개</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">4</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">0개</p></div></div>
+<div data-reveal style="display:flex;flex-direction:column;gap:10px;background:#232428;border-left:8px solid #F2A65A;border-radius:20px;padding:28px 40px"><p style="font-size:34px;font-weight:700;color:#F2A65A">정답 3. 3개</p><p style="font-size:27px;line-height:1.5;color:#B4B9C2">셀렉터가 4개를 다 잡고 1개만 남으면 된다. 같은 샤드 두 레플리카가 함께 빠지는 것도 못 막는다.</p></div>
+</section>
+<section id="quiz-04" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:30px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">Q4 / 12 · 9장 · 커널</p>
+<h2 style="font-size:50px;font-weight:700;line-height:1.3"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">vm.overcommit_memory</span>의 공식 권장으로 맞는 것은?</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px"><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">1</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">2 (엄격 모드)만</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">2</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">0 또는 1</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">3</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">3</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">4</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">커널 기본값을 바꾸면 안 된다</p></div></div>
+<div data-reveal style="display:flex;flex-direction:column;gap:10px;background:#232428;border-left:8px solid #F2A65A;border-radius:20px;padding:28px 40px"><p style="font-size:34px;font-weight:700;color:#F2A65A">정답 2. 0 또는 1</p><p style="font-size:27px;line-height:1.5;color:#B4B9C2">2는 큰 가상 메모리 예약과 충돌해 할당 실패를 부를 수 있다.</p></div>
+</section>
+<section id="quiz-05" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:30px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">Q5 / 12 · 9장 · 스토리지</p>
+<h2 style="font-size:50px;font-weight:700;line-height:1.3">StorageClass에 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">WaitForFirstConsumer</span>를 두는 가장 큰 이유는?</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px"><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">1</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">PVC 생성 속도</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">2</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">파드가 스케줄된 존에 볼륨을 만들려고</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">3</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">볼륨 확장 허용</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">4</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">자동 스냅샷</p></div></div>
+<div data-reveal style="display:flex;flex-direction:column;gap:10px;background:#232428;border-left:8px solid #F2A65A;border-radius:20px;padding:28px 40px"><p style="font-size:34px;font-weight:700;color:#F2A65A">정답 2. 파드가 스케줄된 존에 볼륨을 만들려고</p><p style="font-size:27px;line-height:1.5;color:#B4B9C2">볼륨이 다른 존에 먼저 생기면 파드가 붙이지 못한다.</p></div>
+</section>
+<section id="quiz-06" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:30px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">Q6 / 12 · 12장 · query_log</p>
+<h2 style="font-size:50px;font-weight:700;line-height:1.3">🔬 최근 1시간 실패 쿼리를 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">system.query_log</span>에서 찾는 맞는 조건은?</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px"><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">1</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">type = 'QueryFinish' AND exception != ''</span></p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">2</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">type IN ('ExceptionBeforeStart', 'ExceptionWhileProcessing')</span></p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">3</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">exception_code = 0</span></p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">4</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">type = 'QueryStart'</span></p></div></div>
+<div data-reveal style="display:flex;flex-direction:column;gap:10px;background:#232428;border-left:8px solid #F2A65A;border-radius:20px;padding:28px 40px"><p style="font-size:34px;font-weight:700;color:#F2A65A">정답 2. <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">type IN ('ExceptionBeforeStart', 'ExceptionWhileProcessing')</span></p><p style="font-size:27px;line-height:1.5;color:#B4B9C2">QueryFinish 행 중 예외가 있는 건 0건이었다.</p></div>
+</section>
+<section id="quiz-07" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:30px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">Q7 / 12 · 12장 · 로그 보존</p>
+<h2 style="font-size:50px;font-weight:700;line-height:1.3">🔬 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ALTER TABLE system.query_log MODIFY TTL …</span> 후 재시작하면?</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px"><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">1</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">TTL 유지</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">2</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">서버가 기동하지 않는다</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">3</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">기존 테이블은 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">query_log_0</span>으로 밀려나고 새 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">query_log</span>에는 TTL이 없다</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">4</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">query_log 기록이 꺼진다</p></div></div>
+<div data-reveal style="display:flex;flex-direction:column;gap:10px;background:#232428;border-left:8px solid #F2A65A;border-radius:20px;padding:28px 40px"><p style="font-size:34px;font-weight:700;color:#F2A65A">정답 3. 기존 테이블은 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">query_log_0</span>으로 밀려나고 새 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">query_log</span>에는 TTL이 없다</p><p style="font-size:27px;line-height:1.5;color:#B4B9C2">보존 기간은 config <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">&lt;ttl&gt;</span>로 정해야 재시작 후에도 남는다.</p></div>
+</section>
+<section id="quiz-08" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:30px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">Q8 / 12 · 12장 · 백업</p>
+<h2 style="font-size:50px;font-weight:700;line-height:1.3">🔬 25.8에서 증분 백업의 올바른 문법은?</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px"><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">1</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">… BASE BACKUP Disk('b','full')</span></p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">2</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">… SETTINGS base_backup = Disk('b','full')</span></p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">3</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">BACKUP INCREMENTAL TABLE t …</span></p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">4</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">증분 백업은 지원 안 됨</p></div></div>
+<div data-reveal style="display:flex;flex-direction:column;gap:10px;background:#232428;border-left:8px solid #F2A65A;border-radius:20px;padding:28px 40px"><p style="font-size:34px;font-weight:700;color:#F2A65A">정답 2. <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">… SETTINGS base_backup = Disk('b','full')</span></p><p style="font-size:27px;line-height:1.5;color:#B4B9C2">증분 60 KB(전체 4.0 MB), 복원하면 base까지 따라가 1,001,000행.</p></div>
+</section>
+<section id="quiz-09" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:30px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">Q9 / 12 · 12장 · Row Policy</p>
+<h2 style="font-size:50px;font-weight:700;line-height:1.3">🔬 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">CREATE ROW POLICY p ON db.t USING tenant_id = 1</span> (TO 없음)은 누구에게 적용될까?</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px"><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">1</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">모든 사용자</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">2</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">default 사용자만</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">3</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">아무에게도 적용되지 않는다</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">4</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">만든 사용자만</p></div></div>
+<div data-reveal style="display:flex;flex-direction:column;gap:10px;background:#232428;border-left:8px solid #F2A65A;border-radius:20px;padding:28px 40px"><p style="font-size:34px;font-weight:700;color:#F2A65A">정답 3. 아무에게도 적용되지 않는다</p><p style="font-size:27px;line-height:1.5;color:#B4B9C2"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">apply_to_list</span>가 비어 있다. <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">TO tenant_user</span>를 붙이자 3행 → 2행.</p></div>
+</section>
+<section id="quiz-10" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:30px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">Q10 / 12 · 12장 · 메모리</p>
+<h2 style="font-size:50px;font-weight:700;line-height:1.3">🔬 세션에서 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">SET max_server_memory_usage = 10000000000</span>을 실행하면?</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px"><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">1</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">즉시 서버 한도 변경</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">2</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">다음 재시작 때 적용</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">3</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">에러 (서버 설정이라서)</p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">4</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">그 세션에서만 적용</p></div></div>
+<div data-reveal style="display:flex;flex-direction:column;gap:10px;background:#232428;border-left:8px solid #F2A65A;border-radius:20px;padding:28px 40px"><p style="font-size:34px;font-weight:700;color:#F2A65A">정답 3. 에러 (서버 설정이라서)</p><p style="font-size:27px;line-height:1.5;color:#B4B9C2"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">Code: 115 UNKNOWN_SETTING</span>. 서버 한도는 config로.</p></div>
+</section>
+<section id="quiz-11" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:30px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">Q11 / 12 · 12장 · 메트릭</p>
+<h2 style="font-size:50px;font-weight:700;line-height:1.3">🔬 복제 지연 최댓값 알림에 쓸, 9363에 실제로 있는 메트릭 이름은?</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px"><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">1</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseMetrics_ReplicasMaxAbsoluteDelay</span></p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">2</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseAsyncMetrics_ReplicasMaxAbsoluteDelay</span></p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">3</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseProfileEvents_ReplicasMaxAbsoluteDelay</span></p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">4</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">clickhouse_replica_delay_seconds</span></p></div></div>
+<div data-reveal style="display:flex;flex-direction:column;gap:10px;background:#232428;border-left:8px solid #F2A65A;border-radius:20px;padding:28px 40px"><p style="font-size:34px;font-weight:700;color:#F2A65A">정답 2. <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">ClickHouseAsyncMetrics_ReplicasMaxAbsoluteDelay</span></p><p style="font-size:27px;line-height:1.5;color:#B4B9C2">주기 계산되는 비동기 메트릭이라 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">AsyncMetrics</span> 접두사. 틀린 이름은 에러 없이 영원히 조용하다.</p></div>
+</section>
+<section id="quiz-12" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:30px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">Q12 / 12 · 12장 · 격리</p>
+<h2 style="font-size:50px;font-weight:700;line-height:1.3">🔬 대시보드와 ETL이 CPU를 다툰다. 25.8에서 실제로 쓸 수 있는 격리 수단은?</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px"><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">1</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">CREATE RESOURCE QUEUE</span></p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">2</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">CREATE RESOURCE</span> + <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">CREATE WORKLOAD</span></p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">3</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">SET priority_queue = 'etl'</span></p></div><div style="background:#232428;border-radius:16px;padding:22px 28px;display:flex;gap:20px;align-items:flex-start"><p style="font-size:32px;font-weight:700;color:#5AA9E6;min-width:36px">4</p><p style="font-size:30px;line-height:1.4;color:#ECEDEF;overflow-wrap:anywhere">격리 수단이 없다</p></div></div>
+<div data-reveal style="display:flex;flex-direction:column;gap:10px;background:#232428;border-left:8px solid #F2A65A;border-radius:20px;padding:28px 40px"><p style="font-size:34px;font-weight:700;color:#F2A65A">정답 2. <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">CREATE RESOURCE</span> + <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">CREATE WORKLOAD</span></p><p style="font-size:27px;line-height:1.5;color:#B4B9C2">쿼리에 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">SETTINGS workload = 'etl'</span>. 더 단순하게는 settings profile로 사용자를 나눈다.</p></div>
+</section>
+<section id="questions" style="background:#202124;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;justify-content:center;gap:40px">
+<p style="font-size:44px;font-weight:700;color:#5AA9E6;letter-spacing:2px">QUESTIONS</p>
+<h1 style="font-size:116px;font-weight:700;line-height:1.1">질문 리스트</h1>
+<p style="font-size:34px;line-height:1.4;color:#B4B9C2">모범 답안보다 각자의 운영 경험으로 답해 보기</p>
+</section>
+<section id="q-why" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">질문 리스트 1 / 3 · 왜 그렇게 동작할까?</p>
+<h2 style="font-size:60px;font-weight:700;line-height:1.15;color:#ECEDEF">왜 그렇게 동작할까?</h2>
+<div style="display:flex;flex-direction:column;gap:30px"><div style="display:flex;gap:28px;align-items:flex-start"><p style="font-size:40px;font-weight:700;color:#5AA9E6;min-width:72px">Q1</p><div style="display:flex;flex-direction:column;gap:8px"><p style="font-size:34px;line-height:1.35;color:#ECEDEF">파드만 여러 개 띄우면 왜 ClickHouse 클러스터가 되지 않을까? Operator는 무엇을 대신 써 주나?</p><p style="font-size:24px;line-height:1.45;color:#8A9099"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">remote_servers</span> · 매크로 · Keeper 연결 · 롤링 중 복제 확인</p></div></div><div style="display:flex;gap:28px;align-items:flex-start"><p style="font-size:40px;font-weight:700;color:#5AA9E6;min-width:72px">Q2</p><div style="display:flex;flex-direction:column;gap:8px"><p style="font-size:34px;line-height:1.35;color:#ECEDEF">서버는 왜 config와 다른 system 로그 테이블을 고치지 않고 옆으로 밀어낼까?</p><p style="font-size:24px;line-height:1.45;color:#8A9099">기존 데이터 보존 vs 스키마 일치 · <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">query_log_N</span> 정리 책임</p></div></div><div style="display:flex;gap:28px;align-items:flex-start"><p style="font-size:40px;font-weight:700;color:#5AA9E6;min-width:72px">Q3</p><div style="display:flex;flex-direction:column;gap:8px"><p style="font-size:34px;line-height:1.35;color:#ECEDEF">25.8에서 Row Policy 대상이 아닌 사용자는 왜 모든 행을 볼까? 장점과 위험은?</p><p style="font-size:24px;line-height:1.45;color:#8A9099">운영 계정 편의 vs 새 계정이 자동으로 전체 접근</p></div></div><div style="display:flex;gap:28px;align-items:flex-start"><p style="font-size:40px;font-weight:700;color:#5AA9E6;min-width:72px">Q4</p><div style="display:flex;flex-direction:column;gap:8px"><p style="font-size:34px;line-height:1.35;color:#ECEDEF">오버커밋은 왜 '가장 큰 쿼리'가 아니라 '자기 몫보다 많이 쓰는 쿼리'를 멈출까?</p><p style="font-size:24px;line-height:1.45;color:#8A9099">분모 1 GiB · 사용자별 몫 · 대기 5초</p></div></div></div>
+</section>
+<section id="q-design" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">질문 리스트 2 / 3 · 설계한다면?</p>
+<h2 style="font-size:60px;font-weight:700;line-height:1.15;color:#ECEDEF">우리 팀이라면 어떻게 설계할까?</h2>
+<div style="display:flex;flex-direction:column;gap:30px"><div style="display:flex;gap:28px;align-items:flex-start"><p style="font-size:40px;font-weight:700;color:#5AA9E6;min-width:72px">Q5</p><div style="display:flex;flex-direction:column;gap:8px"><p style="font-size:34px;line-height:1.35;color:#ECEDEF">"레플리카가 3개라 백업은 필요 없다"는 주장에 어떻게 답할까?</p><p style="font-size:24px;line-height:1.45;color:#8A9099">DROP도 복제된다 · RESTORE 성공으로 검증</p></div></div><div style="display:flex;gap:28px;align-items:flex-start"><p style="font-size:40px;font-weight:700;color:#5AA9E6;min-width:72px">Q6</p><div style="display:flex;flex-direction:column;gap:8px"><p style="font-size:34px;line-height:1.35;color:#ECEDEF">RPO 1시간이면 전체 · 증분 백업 주기와 체인 길이를 어떻게 잡을까?</p><p style="font-size:24px;line-height:1.45;color:#8A9099">증분 30개 체인의 복원 시간 · base 보존</p></div></div><div style="display:flex;gap:28px;align-items:flex-start"><p style="font-size:40px;font-weight:700;color:#5AA9E6;min-width:72px">Q7</p><div style="display:flex;flex-direction:column;gap:8px"><p style="font-size:34px;line-height:1.35;color:#ECEDEF">대시보드 50개가 한 계정을 쓴다. Quota를 계정 단위로 걸까, <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">KEYED BY</span>로 나눌까?</p><p style="font-size:24px;line-height:1.45;color:#8A9099">재시도 폭주 한 곳이 전체를 막는 문제</p></div></div><div style="display:flex;gap:28px;align-items:flex-start"><p style="font-size:40px;font-weight:700;color:#5AA9E6;min-width:72px">Q8</p><div style="display:flex;flex-direction:column;gap:8px"><p style="font-size:34px;line-height:1.35;color:#ECEDEF">query_log를 7일만 보관하면 '지난달보다 느려졌다'는 회귀는 어떻게 비교할까?</p><p style="font-size:24px;line-height:1.45;color:#8A9099">요약 테이블로 내보내기 · 대표 쿼리 벤치마크</p></div></div></div>
+</section>
+<section id="q-ops" style="background:#191919;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;gap:36px">
+<p style="font-size:24px;font-weight:600;color:#5AA9E6;letter-spacing:2px">질문 리스트 3 / 3 · 실제 운영에서도?</p>
+<h2 style="font-size:60px;font-weight:700;line-height:1.15;color:#ECEDEF">실제 운영에서도 그럴까?</h2>
+<div style="display:flex;flex-direction:column;gap:30px"><div style="display:flex;gap:28px;align-items:flex-start"><p style="font-size:40px;font-weight:700;color:#5AA9E6;min-width:72px">Q9</p><div style="display:flex;flex-direction:column;gap:8px"><p style="font-size:34px;line-height:1.35;color:#ECEDEF">알림 규칙의 메트릭 이름이 틀렸는지 어떻게 알아챌까?</p><p style="font-size:24px;line-height:1.45;color:#8A9099"><span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">absent()</span> 알림 · 배포 전 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">/metrics</span> 조회 · 알림 테스트</p></div></div><div style="display:flex;gap:28px;align-items:flex-start"><p style="font-size:40px;font-weight:700;color:#5AA9E6;min-width:72px">Q10</p><div style="display:flex;flex-direction:column;gap:8px"><p style="font-size:34px;line-height:1.35;color:#ECEDEF">파드 limit과 <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">max_server_memory_usage</span>가 어긋나면 어느 쪽이 먼저 터질까?</p><p style="font-size:24px;line-height:1.45;color:#8A9099">cgroup OOMKill vs <span style="font-family:'JetBrains Mono', 'Courier New', monospace;color:#5AA9E6">Code: 241</span> · ratio 0.9</p></div></div><div style="display:flex;gap:28px;align-items:flex-start"><p style="font-size:40px;font-weight:700;color:#5AA9E6;min-width:72px">Q11</p><div style="display:flex;flex-direction:column;gap:8px"><p style="font-size:34px;line-height:1.35;color:#ECEDEF">같은 데이터를 담은 MV 타깃이나 Dictionary로 우회 조회하면 Row Policy가 막아 줄까?</p><p style="font-size:24px;line-height:1.45;color:#8A9099">정책은 테이블 단위 · 우회 경로 목록</p></div></div><div style="display:flex;gap:28px;align-items:flex-start"><p style="font-size:40px;font-weight:700;color:#5AA9E6;min-width:72px">Q12</p><div style="display:flex;flex-direction:column;gap:8px"><p style="font-size:34px;line-height:1.35;color:#ECEDEF">15대 안티패턴 중 우리 팀에서 가장 먼저 터질 것은? 감시 지표와 임계치는?</p><p style="font-size:24px;line-height:1.45;color:#8A9099">안티패턴 → 물리 원인 → 메트릭 → 대책</p></div></div></div>
+</section>
+<section id="discuss" style="background:#202124;color:#ECEDEF;font-family:'IBM Plex Sans KR', Arial, sans-serif;padding:112px 128px;display:flex;flex-direction:column;justify-content:center;gap:40px">
+<p style="font-size:44px;font-weight:700;color:#5AA9E6;letter-spacing:2px">DISCUSSION</p>
+<h1 style="font-size:116px;font-weight:700;line-height:1.1">토론 ·<br>우리 팀에서 가장 먼저<br>터질 안티패턴</h1>
+<p style="font-size:34px;line-height:1.4;color:#B4B9C2">안티패턴 하나를 골라 → 물리적 원인 → 실제 메트릭 이름 → 대책 순서로 설명해 보기</p>
+</section>
+</div>
+<div id="notes" aria-live="polite"></div>
+<div id="bar"></div>
+<div id="hud"><button id="prev" aria-label="이전 슬라이드">◀</button><span id="num"></span><button id="next" aria-label="다음 슬라이드">▶</button><button id="nt" aria-label="발표 메모 보기">메모 (N)</button><button id="fs" aria-label="전체 화면">전체 화면</button></div>
+<script type="application/json" id="notes-data">["관통 문장: apply가 성공했다 ≠ 운영이 된다. 9장 자세한 내용은 지난 9·10장 발표", "", "0건 → PART 2, 3행 → PART 5, query_log_0 → PART 2", "9장은 지난 발표에서 자세히 했다. 오늘은 12장과 이어지는 &#x27;확인 습관&#x27;만", "", "", "대시보드가 느릴 때 CPU 그래프만으로는 원인을 못 찾는다", "", "", "", "", "", "DROP 실수도 모든 레플리카에 충실하게 복제된다", "", "", "", "", "", "", "", "", "", "", "", "", "9장 포함 18개 전체는 블로그 글 본문", "", "보기를 읽고 손으로 번호를 들게 한 뒤 정답 공개", "보기를 읽고 손으로 번호를 들게 한 뒤 정답 공개", "보기를 읽고 손으로 번호를 들게 한 뒤 정답 공개", "보기를 읽고 손으로 번호를 들게 한 뒤 정답 공개", "보기를 읽고 손으로 번호를 들게 한 뒤 정답 공개", "보기를 읽고 손으로 번호를 들게 한 뒤 정답 공개", "보기를 읽고 손으로 번호를 들게 한 뒤 정답 공개", "보기를 읽고 손으로 번호를 들게 한 뒤 정답 공개", "보기를 읽고 손으로 번호를 들게 한 뒤 정답 공개", "보기를 읽고 손으로 번호를 들게 한 뒤 정답 공개", "보기를 읽고 손으로 번호를 들게 한 뒤 정답 공개", "보기를 읽고 손으로 번호를 들게 한 뒤 정답 공개", "스터디 자료의 Q&amp;A 16문제 중 토론하기 좋은 것만", "", "", "", "예: 단건 INSERT → 파트 폭증 → ClickHouseAsyncMetrics_MaxPartCountForPartition → 배치 · async_insert"]</script>
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  var slides = Array.prototype.slice.call(stage.children);
+  var bar = document.getElementById('bar');
+  var num = document.getElementById('num');
+  var notes = JSON.parse(document.getElementById('notes-data').textContent);
+  var notesEl = document.getElementById('notes');
+  var cur = 0;
+  function renderNotes() {
+    notesEl.innerHTML = '';
+    var h = document.createElement('b');
+    h.textContent = '발표 메모 · ' + (cur + 1) + ' / ' + slides.length;
+    notesEl.appendChild(h);
+    notesEl.appendChild(document.createTextNode(notes[cur] || '(메모 없음)'));
+  }
+  function toggleNotes() { notesEl.classList.toggle('on'); renderNotes(); }
+  function fit() {
+    var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    stage.style.transform = 'scale(' + s + ') translate(-50%, -50%)';
+  }
+  function show(i, back) {
+    cur = Math.max(0, Math.min(slides.length - 1, i));
+    Array.prototype.forEach.call(slides[cur].querySelectorAll('[data-reveal]'), function (el) {
+      el.classList.toggle('shown', !!back);
+    });
+    slides.forEach(function (el, k) { el.classList.toggle('on', k === cur); });
+    bar.style.width = ((cur + 1) / slides.length * 100) + '%';
+    num.textContent = (cur + 1) + ' / ' + slides.length;
+    renderNotes();
+    if (location.hash !== '#' + (cur + 1)) history.replaceState(null, '', '#' + (cur + 1));
+  }
+  function next() {
+    var hidden = slides[cur].querySelectorAll('[data-reveal]:not(.shown)');
+    if (hidden.length) hidden[0].classList.add('shown');
+    else show(cur + 1);
+  }
+  function prev() { show(cur - 1, true); }
+  document.addEventListener('keydown', function (e) {
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].indexOf(e.key) >= 0) { e.preventDefault(); next(); }
+    else if (['ArrowLeft', 'PageUp', 'Backspace'].indexOf(e.key) >= 0) { e.preventDefault(); prev(); }
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(slides.length - 1);
+    else if (e.code === 'KeyF') toggleFs();
+    else if (e.code === 'KeyN') toggleNotes();
+  });
+  stage.addEventListener('click', function (e) {
+    if (e.target.closest('a')) return;
+    if (e.clientX > window.innerWidth / 2) next(); else prev();
+  });
+  var sx = null;
+  document.addEventListener('touchstart', function (e) { sx = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (sx === null) return;
+    var dx = e.changedTouches[0].clientX - sx;
+    if (Math.abs(dx) > 40) { if (dx < 0) next(); else prev(); }
+    sx = null;
+  });
+  function toggleFs() {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+    else document.exitFullscreen();
+  }
+  document.getElementById('prev').onclick = prev;
+  document.getElementById('next').onclick = next;
+  document.getElementById('fs').onclick = toggleFs;
+  document.getElementById('nt').onclick = toggleNotes;
+  window.addEventListener('hashchange', function () {
+    var n = parseInt(location.hash.slice(1), 10);
+    if (n && n - 1 !== cur) show(n - 1);
+  });
+  window.addEventListener('resize', fit);
+  fit();
+  show((parseInt(location.hash.slice(1), 10) || 1) - 1);
+})();
+</script>
+</body>
+</html>
